@@ -15,8 +15,9 @@ export type TutorialEvent =
   | 'weapon.broke'
   | 'first.kill'
   | 'first.claim'
+  | 'safehouse.workbench'
 // Future events (one message each, delivered when the event fires):
-// | 'safehouse.workbench' | 'safehouse.barricade' | 'safehouse.slept' | ...
+// | 'safehouse.barricade' | 'safehouse.slept' | ...
 
 export interface TutorialMessage {
   id: string
@@ -97,5 +98,14 @@ export const TUTORIAL_MESSAGES: TutorialMessage[] = [
       + 'administrative only. The building remains structurally a building; '
       + 'it is now, additionally, a paperwork matter. Do not expect the '
       + 'shufflers to respect the paperwork. We tried.',
+  },
+  {
+    id: 'safe.workbench',
+    event: 'safehouse.workbench',
+    text:
+      'Advisory: you have assembled a workbench. Municipal records now list '
+      + 'this building as "industrious." Please note that industrious is not '
+      + 'a structural rating. Further improvements require this workbench, '
+      + 'which is to say: more paperwork, but load-bearing.',
   },
 ]

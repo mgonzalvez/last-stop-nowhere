@@ -25,7 +25,7 @@ import {
 import { tickSurvival, HUNGER_LOW_AT } from '../../systems/StatsSystem'
 import { useHotbarSlot } from '../../systems/ItemUse'
 import { openContainerLoot } from '../../systems/LootSystem'
-import { createInventory, type Inventory } from '../../world/Inventory'
+import { createInventory, add, type Inventory } from '../../world/Inventory'
 import { STARTING_ITEMS, getItem } from '../../data/items'
 import {
   createTutorialState,
@@ -38,6 +38,19 @@ import { formatDebugStats } from '../../systems/DebugStats'
 import { computeBuildingIndex, buildingAt, tileKey, type BuildingIndex } from '../../world/Buildings'
 import { TEX } from '../../rendering/ProceduralAssets'
 import { depthFor } from '../../rendering/DepthSorting'
+import {
+  createSafehouse,
+  claim,
+  build,
+  safehouseSlots,
+  slotTile,
+  type SafehouseState,
+} from '../../world/Safehouse'
+import {
+  SAFEHOUSE_SLOTS,
+  IMPROVEMENTS,
+  type ImprovementId,
+} from '../../data/safehouseSpawns'
 
 // Ground colors by tile type (rim + fill), matching ProceduralAssets palette.
 const GROUND_COLORS: Partial<Record<TileType, [number, number]>> = {
@@ -46,6 +59,32 @@ const GROUND_COLORS: Partial<Record<TileType, [number, number]>> = {
   [TileType.WOOD_FLOOR]: [0x5e4026, 0x7d5a33],
 }
 const GRASS: [number, number] = [0x3a6d36, 0x4c8a46]
+
+// M5 (C42): safehouse interaction range (tiles) + build order (workbench
+// precedes barricade, which is workbench-gated).
+const SAFEHOUSE_INTERACT_RANGE = 1.6
+const IMPROVEMENT_ORDER: readonly ImprovementId[] = [
+  'workbench',
+  'barricade',
+  'storage',
+  'sleeping',
+]
+
+/** What E would do at a safehouse door/slot, if anything (C42). */
+type SafehouseAction =
+  | { kind: 'claim'; door: readonly [number, number] }
+  | { kind: 'build'; id: ImprovementId }
+
+/** "2 Wooden planks, 1 Nail" — a recipe cost in player-facing words. */
+function formatCost(id: ImprovementId): string {
+  return Object.entries(IMPROVEMENTS[id].cost)
+    .map(([itemId, qty]) => {
+      const name = getItem(itemId)?.name ?? itemId
+      const label = qty === 1 && name.endsWith('s') ? name.slice(0, -1) : name
+      return `${qty} ${label}`
+    })
+    .join(', ')
+}
 
 /** Passability predicate for pure systems (A*, zombie AI). */
 const passableTile = (x: number, y: number) => worldMap.isPassable(x, y)
@@ -66,6 +105,10 @@ export class GameScene extends Phaser.Scene {
   /** Milestone 3: loot containers (C30) + [E] prompt. */
   private containers: { c: LootContainerState; sprite: Phaser.GameObjects.Image }[] = []
   private containerPrompt!: Phaser.GameObjects.Text
+  /** M5 (C42): safehouse state + claim/build prompt + built-slot sprites. */
+  private safehouse!: SafehouseState
+  private safehousePrompt!: Phaser.GameObjects.Text
+  private safehouseSprites!: Map<ImprovementId, Phaser.GameObjects.Image>
   /** Casual mode: zombies never detect or attack (C toggles). */
   private casual = false
   private casualText!: Phaser.GameObjects.Text
@@ -191,6 +234,7 @@ export class GameScene extends Phaser.Scene {
     this.buildSurvivalBars()
     this.inventory = createInventory(STARTING_ITEMS)
     this.buildInventoryOverlay()
+    this.setupSafehouse()
   }
 
   /** Milestone 2: spawn the fixed zombie set (wander from C18+). */
@@ -387,11 +431,23 @@ export class GameScene extends Phaser.Scene {
         break
       }
     }
-    this.updateContainerPrompt()
-    // Milestone 3: E opens the nearest unlooted container (C31).
+    // M5 (C42): E priority is claim > build > container. The safehouse prompt
+    // takes over from the container prompt when a door/slot is in range.
+    const shAction = this.computeSafehouseAction()
+    this.updateSafehousePrompt(shAction)
+    if (shAction) {
+      this.containerPrompt.setVisible(false)
+    } else {
+      this.updateContainerPrompt()
+    }
     if (Phaser.Input.Keyboard.JustDown(this.keys.E)) {
-      const nearest = this.nearestUnlootedContainer()
-      if (nearest) this.openContainer(nearest)
+      if (shAction) {
+        if (shAction.kind === 'claim') this.doClaim(shAction.door)
+        else this.doBuild(shAction.id)
+      } else {
+        const nearest = this.nearestUnlootedContainer()
+        if (nearest) this.openContainer(nearest)
+      }
     }
     const sprinting = this.keys.SHIFT.isDown && !this.player.sprintExhausted
     const speed = this.player.speed * (sprinting ? SPRINT_MULT : 1)
@@ -481,6 +537,159 @@ export class GameScene extends Phaser.Scene {
     entry.sprite.setTint(0x555555) // spent crate: dimmed, never re-rolls
     this.showTutorial(deliver(this.tutorial, 'first.loot'))
     this.refreshInventoryOverlay()
+  }
+
+  /**
+   * M5 (C42): safehouse setup — state, prompt, and the temporary ?home hook.
+   * Runs at the end of create() (inventory and camera are already live).
+   */
+  private setupSafehouse(): void {
+    this.safehouse = createSafehouse()
+    this.safehouseSprites = new Map()
+    this.safehousePrompt = this.add
+      .text(0, 0, '', {
+        fontFamily: 'monospace',
+        fontSize: '13px',
+        color: '#d8c9a0',
+        backgroundColor: '#15171e',
+        padding: { x: 6, y: 4 },
+      })
+      .setOrigin(0.5)
+      .setDepth(4500)
+      .setVisible(false)
+    // TEMP (C42 — remove in C47): ?home claims house 1 with a full buildout
+    // so a headless run can screenshot the built slots.
+    if (new URLSearchParams(window.location.search).has('home')) {
+      this.applyHomeDebug()
+    }
+  }
+
+  /** TEMP (C42 — remove in C47): ?home buildout + camera framing. */
+  private applyHomeDebug(): void {
+    const door = SAFEHOUSE_SLOTS[0].door
+    claim(this.safehouse, door)
+    add(this.inventory, 'planks', 10)
+    add(this.inventory, 'nails', 10)
+    add(this.inventory, 'duct_tape', 10)
+    for (const id of IMPROVEMENT_ORDER) {
+      build(this.safehouse, this.inventory, id)
+    }
+    this.renderClaimedSlots()
+    // Stand just inside the claimed building so the follow-camera frames it.
+    this.player = createPlayer(door[0], door[1] - 1)
+    const s = tileToScreen(this.player.x, this.player.y)
+    this.playerSprite.setPosition(s.x, s.y + TILE_H / 2)
+    this.playerSprite.setDepth(depthFor(this.player.x, this.player.y))
+    this.cameras.main.centerOn(s.x, s.y + TILE_H / 2)
+    this.refreshInventoryOverlay()
+  }
+
+  /**
+   * M5 (C42): what E would do right now at a safehouse door/slot, if anything.
+   * Priority: claim an unclaimed building > build an unbuilt improvement.
+   * (Sleeping-area *rest* lands in C45; C42 builds the bed like any slot.)
+   */
+  private computeSafehouseAction(): SafehouseAction | null {
+    if (!this.safehouse.claimedDoor) {
+      let best = SAFEHOUSE_INTERACT_RANGE
+      let door: readonly [number, number] | null = null
+      for (const slot of SAFEHOUSE_SLOTS) {
+        const d = Math.hypot(
+          slot.door[0] - this.player.x,
+          slot.door[1] - this.player.y,
+        )
+        if (d <= best) {
+          best = d
+          door = slot.door
+        }
+      }
+      return door ? { kind: 'claim', door } : null
+    }
+    const slots = safehouseSlots(this.safehouse)
+    if (!slots) return null
+    let best = SAFEHOUSE_INTERACT_RANGE
+    let id: ImprovementId | null = null
+    for (const imp of IMPROVEMENT_ORDER) {
+      if (this.safehouse.built.has(imp)) continue
+      const [tx, ty] = slotTile(slots, imp)
+      const d = Math.hypot(tx - this.player.x, ty - this.player.y)
+      if (d <= best) {
+        best = d
+        id = imp
+      }
+    }
+    return id ? { kind: 'build', id } : null
+  }
+
+  /** Show [E] Claim / [E] Build above the active safehouse interaction. */
+  private updateSafehousePrompt(action: SafehouseAction | null): void {
+    if (!action) {
+      this.safehousePrompt.setVisible(false)
+      return
+    }
+    let tx: number
+    let ty: number
+    let text: string
+    if (action.kind === 'claim') {
+      tx = action.door[0]
+      ty = action.door[1]
+      text = '[E] Claim'
+    } else {
+      const slots = safehouseSlots(this.safehouse)
+      if (!slots) {
+        this.safehousePrompt.setVisible(false)
+        return
+      }
+      const tile = slotTile(slots, action.id)
+      tx = tile[0]
+      ty = tile[1]
+      text = `[E] Build: ${IMPROVEMENTS[action.id].name} — ${formatCost(action.id)}`
+    }
+    const s = tileToScreen(tx, ty)
+    this.safehousePrompt.setText(text)
+    this.safehousePrompt.setPosition(s.x + TILE_W / 2, s.y - 36)
+    this.safehousePrompt.setVisible(true)
+  }
+
+  /** Claim the building at this door: S.A.F.E. + reveal its (dim) slots. */
+  private doClaim(door: readonly [number, number]): void {
+    if (!claim(this.safehouse, door)) return
+    this.showTutorial(deliver(this.tutorial, 'first.claim'))
+    this.renderClaimedSlots()
+  }
+
+  /** Build the improvement at its slot: pay, light the sprite, S.A.F.E. */
+  private doBuild(id: ImprovementId): void {
+    if (!build(this.safehouse, this.inventory, id)) return
+    this.safehouseSprites.get(id)?.clearTint()
+    if (id === 'workbench') {
+      this.showTutorial(deliver(this.tutorial, 'safehouse.workbench'))
+    }
+    this.refreshInventoryOverlay()
+  }
+
+  /** Render the claimed building's four slots: dim until built, lit after. */
+  private renderClaimedSlots(): void {
+    const slots = safehouseSlots(this.safehouse)
+    if (!slots) return
+    for (const spr of this.safehouseSprites.values()) spr.destroy()
+    this.safehouseSprites.clear()
+    const texFor: Record<ImprovementId, string> = {
+      workbench: TEX.workbench,
+      storage: TEX.storage,
+      sleeping: TEX.bed,
+      barricade: TEX.barricade,
+    }
+    for (const imp of IMPROVEMENT_ORDER) {
+      const [tx, ty] = slotTile(slots, imp)
+      const s = tileToScreen(tx, ty)
+      const spr = this.add
+        .image(s.x + TILE_W / 2, s.y + TILE_H / 2, texFor[imp])
+        .setOrigin(0.5, 1)
+        .setDepth(depthFor(tx, ty))
+      if (!this.safehouse.built.has(imp)) spr.setTint(0x555555)
+      this.safehouseSprites.set(imp, spr)
+    }
   }
 
   /** Milestone 2: zombies wander (C18), investigate noise (C19). */

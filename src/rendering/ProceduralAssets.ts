@@ -22,6 +22,11 @@ export const TEX = {
   crate: 'crate',
   player: 'player',
   zombie: 'zombie',
+  // M5 safehouse improvements (C42).
+  workbench: 'safehouse.workbench',
+  bed: 'safehouse.bed',
+  storage: 'safehouse.storage',
+  barricade: 'safehouse.barricade',
 } as const
 
 type G = Phaser.GameObjects.Graphics
@@ -197,6 +202,68 @@ export function createProceduralAssets(scene: Phaser.Scene): void {
     g.fillRect(13, 9, 3, 3) // eye
     g.fillRect(12, 13, 5, 2) // mouth
     g.generateTexture(TEX.zombie, 32, 48)
+
+    // --- M5 safehouse improvements (C42) --------------------------------
+    // Placeholder furniture, bottom-center anchored like crate/fence.
+    // fillRect / fillTriangle / diamond only (no fillPoints — canvas-safe).
+
+    // workbench (48x44): sturdy table — legs, apron, top.
+    g.clear()
+    g.fillStyle(0x000000, 0.3)
+    g.fillEllipse(24, 41, 32, 9) // shadow
+    g.fillStyle(0x5a3d22) // legs
+    g.fillRect(11, 22, 5, 18)
+    g.fillRect(32, 22, 5, 18)
+    g.fillStyle(0x6b4a2a) // apron
+    g.fillRect(11, 24, 26, 4)
+    diamond(g, 24, 20, 42, 20, 0x8a6a3f) // top
+    g.fillStyle(0x9a7a4a) // top highlight
+    g.fillRect(16, 16, 16, 3)
+    g.generateTexture(TEX.workbench, 48, 44)
+
+    // bed (60x40): frame, mattress, pillow at the head end.
+    g.clear()
+    g.fillStyle(0x000000, 0.3)
+    g.fillEllipse(30, 36, 48, 10) // shadow
+    diamond(g, 30, 26, 56, 26, 0x5a3d22) // frame
+    diamond(g, 30, 23, 50, 22, 0x4a6a8a) // mattress
+    diamond(g, 32, 22, 40, 16, 0x5a7a9a) // mattress highlight
+    diamond(g, 16, 20, 16, 10, 0xe8e4d8) // pillow
+    g.generateTexture(TEX.bed, 60, 40)
+
+    // storage (48x44): lidded chest with a metal band (green, vs. brown crate).
+    g.clear()
+    g.fillStyle(0x000000, 0.3)
+    g.fillEllipse(24, 41, 32, 9) // shadow
+    g.fillStyle(0x4a5a3a) // front-left face
+    g.fillTriangle(7, 20, 24, 28, 24, 42)
+    g.fillTriangle(7, 20, 24, 42, 7, 33)
+    g.fillStyle(0x3a4a2e) // front-right face (darker)
+    g.fillTriangle(41, 20, 24, 28, 24, 42)
+    g.fillTriangle(41, 20, 24, 42, 41, 33)
+    diamond(g, 24, 20, 34, 17, 0x5a6a4a) // lid
+    g.fillStyle(0x8a8a7a) // metal band + latch
+    g.fillRect(22, 20, 4, 22)
+    g.fillRect(20, 26, 8, 4)
+    g.generateTexture(TEX.storage, 48, 44)
+
+    // barricade (56x44): planks nailed across a doorway + center support.
+    g.clear()
+    g.fillStyle(0x000000, 0.3)
+    g.fillEllipse(28, 41, 44, 9) // shadow
+    g.fillStyle(0x7a5a3a) // planks
+    g.fillRect(5, 12, 46, 7)
+    g.fillRect(5, 25, 46, 7)
+    g.fillStyle(0x6b4a2a)
+    g.fillRect(5, 18, 46, 7)
+    g.fillStyle(0x5a3d22) // vertical support
+    g.fillRect(25, 8, 6, 32)
+    g.fillStyle(0xc8c8b8) // nails
+    g.fillCircle(11, 15, 2)
+    g.fillCircle(45, 15, 2)
+    g.fillCircle(11, 28, 2)
+    g.fillCircle(45, 28, 2)
+    g.generateTexture(TEX.barricade, 56, 44)
   } finally {
     g.destroy()
   }
