@@ -4,7 +4,7 @@ Isometric zombie survival sandbox. Phaser 3 + TypeScript + Vite, zero other deps
 Authoritative brief: `project_plan.md`. Step sequence: `PLAN.md`
 (Milestone 1 = Chunks 1–14, Milestone 2 = Chunks 15–24, Milestone 3 =
 Chunks 25–33, Milestone 4 = Chunks 34–39 — all complete; Milestone 5 =
-Chunks 40–47, planned, not started).
+Chunks 40–47 — in progress).
 
 ## Guardrails (follow every session)
 
@@ -89,7 +89,7 @@ Chunks 40–47, planned, not started).
   one-shots (first.kill, weapon.broke); debug adds held weapon + durability
   + per-zombie health; death overlay shows kills. 210/210 tests green,
   tsc + build clean.
-- **Milestone 5 — "Home, Sweet Nowhere" — PLANNED, not started** (Chunks 40–47, see PLAN.md). Safehouse (pillar D): E at a door claims a building (one per run, no undo); four fixed-slot improvements per building — workbench (2 planks + 1 nails; gates barricades), door barricade (2P+1N; blocks zombie pathing + LOS through the claimed door, player still passes), storage (1P+1 tape; unlocks 8 extra inventory slots), sleeping area (1P+1 tape; E to sleep 2.0 s — world keeps running — ending with stamina 100 / +10 health / −15 hunger). Window barricades dropped (windows are already-impassable non-entry tiles; documented deviation). Store loot table gains a hardware corner (nails). Next chunk: **C40 — Safehouse data + claim** (pure + tests).
+- **Milestone 5 — "Home, Sweet Nowhere" — IN PROGRESS** (Chunks 40–47, see PLAN.md). Safehouse (pillar D): E at a door claims a building (one per run, no undo); four fixed-slot improvements per building — workbench (2 planks + 1 nails; gates barricades), door barricade (2P+1N; blocks zombie pathing + LOS through the claimed door, player still passes), storage (1P+1 tape; unlocks 8 extra inventory slots), sleeping area (1P+1 tape; E to sleep 2.0 s — world keeps running — ending with stamina 100 / +10 health / −15 hunger). Window barricades dropped (windows are already-impassable non-entry tiles; documented deviation). Store loot table gains a hardware corner (nails). C40 (data + claim) and C41 (recipes + build logic + hardware corner + supply floor) are committed; 235/235 tests green, tsc + build clean. Next chunk: **C42 — Scene: slots, prompts, building** (render + E routing).
 
 ## Environment note (read before touching rendering)
 
