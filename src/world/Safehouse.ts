@@ -81,6 +81,20 @@ export function barricadedDoor(
   return [x, y]
 }
 
+/**
+ * C43: is (x,y) the claimed building's barricaded door? Zombies treat it as
+ * impassable (pathing + sight); the player still passes — collision reads the
+ * raw map, where DOOR stays passable.
+ */
+export function isBarricaded(
+  safehouse: SafehouseState,
+  x: number,
+  y: number,
+): boolean {
+  const bt = barricadedDoor(safehouse)
+  return bt !== null && bt[0] === x && bt[1] === y
+}
+
 export type BuildReason =
   | 'ok'
   | 'unclaimed'

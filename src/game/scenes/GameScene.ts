@@ -44,6 +44,7 @@ import {
   build,
   safehouseSlots,
   slotTile,
+  isBarricaded,
   type SafehouseState,
 } from '../../world/Safehouse'
 import {
@@ -109,6 +110,10 @@ export class GameScene extends Phaser.Scene {
   private safehouse!: SafehouseState
   private safehousePrompt!: Phaser.GameObjects.Text
   private safehouseSprites!: Map<ImprovementId, Phaser.GameObjects.Image>
+  /** C43: zombie passability — the barricaded door blocks zombies (pathing +
+   *  sight) but not the player, whose collision reads worldMap directly. */
+  private zombiePassable = (x: number, y: number): boolean =>
+    worldMap.isPassable(x, y) && !isBarricaded(this.safehouse, x, y)
   /** Casual mode: zombies never detect or attack (C toggles). */
   private casual = false
   private casualText!: Phaser.GameObjects.Text
@@ -665,6 +670,9 @@ export class GameScene extends Phaser.Scene {
     if (id === 'workbench') {
       this.showTutorial(deliver(this.tutorial, 'safehouse.workbench'))
     }
+    if (id === 'barricade') {
+      this.showTutorial(deliver(this.tutorial, 'safehouse.barricade'))
+    }
     this.refreshInventoryOverlay()
   }
 
@@ -710,7 +718,7 @@ export class GameScene extends Phaser.Scene {
     let damage = 0
     for (const e of this.zombies) {
       const { z, sprite, tint } = e
-      damage += updateZombie(z, passableTile, dt, ctx)
+      damage += updateZombie(z, this.zombiePassable, dt, ctx)
       const s = tileToScreen(z.x, z.y)
       sprite.setPosition(s.x, s.y + TILE_H / 2)
       sprite.setDepth(depthFor(z.x, z.y))

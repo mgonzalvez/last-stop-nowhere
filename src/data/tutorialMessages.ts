@@ -16,8 +16,9 @@ export type TutorialEvent =
   | 'first.kill'
   | 'first.claim'
   | 'safehouse.workbench'
+  | 'safehouse.barricade'
 // Future events (one message each, delivered when the event fires):
-// | 'safehouse.barricade' | 'safehouse.slept' | ...
+// | 'safehouse.slept' | ...
 
 export interface TutorialMessage {
   id: string
@@ -107,5 +108,15 @@ export const TUTORIAL_MESSAGES: TutorialMessage[] = [
       + 'this building as "industrious." Please note that industrious is not '
       + 'a structural rating. Further improvements require this workbench, '
       + 'which is to say: more paperwork, but load-bearing.',
+  },
+  {
+    id: 'safe.barricade',
+    event: 'safehouse.barricade',
+    text:
+      'Advisory: you have erected a door barricade. Municipal records do not '
+      + 'confirm what is currently on the other side of it. A barricade is '
+      + 'intended to keep residents out; we use "residents" loosely. Please '
+      + 'remain behind it, and do not open it for anyone claiming to be a '
+      + 'delivery. There are no deliveries.',
   },
 ]
