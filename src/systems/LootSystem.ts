@@ -69,17 +69,18 @@ export interface OpenResult {
 
 /**
  * Open a container: roll its (deterministic) loot, add it to the inventory
- * (overflow is lost), and mark it looted. A looted container returns empty —
- * no re-roll, ever.
+ * (overflow past the unlocked count is lost), and mark it looted. A looted
+ * container returns empty — no re-roll, ever.
  */
 export function openContainerLoot(
   container: LootContainerState,
   inv: Inventory,
+  unlockedCount?: number,
 ): OpenResult {
   if (container.looted) return { drops: [], lost: 0 }
   const drops = rollContainerLoot(container.location, container.id)
   let lost = 0
-  for (const d of drops) lost += add(inv, d.itemId, d.qty)
+  for (const d of drops) lost += add(inv, d.itemId, d.qty, unlockedCount)
   container.looted = true
   return { drops, lost }
 }

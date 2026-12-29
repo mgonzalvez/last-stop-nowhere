@@ -25,7 +25,13 @@ import {
 import { tickSurvival, HUNGER_LOW_AT } from '../../systems/StatsSystem'
 import { useHotbarSlot } from '../../systems/ItemUse'
 import { openContainerLoot } from '../../systems/LootSystem'
-import { createInventory, add, type Inventory } from '../../world/Inventory'
+import {
+  createInventory,
+  add,
+  INVENTORY_SIZE,
+  STORAGE_SIZE,
+  type Inventory,
+} from '../../world/Inventory'
 import { STARTING_ITEMS, getItem } from '../../data/items'
 import {
   createTutorialState,
@@ -143,6 +149,8 @@ export class GameScene extends Phaser.Scene {
   private inventoryOpen = false
   private inventoryOverlay!: Phaser.GameObjects.Container
   private inventorySlotTexts: Phaser.GameObjects.Text[] = []
+  /** C44: storage-slot fills, dimmed until the storage improvement is built. */
+  private storageSlotFills: Phaser.GameObjects.Rectangle[] = []
   /** Milestone 3: hotbar keys 1-8. */
   private hotbarKeys: Phaser.Input.Keyboard.Key[] = []
   private deathOverlay!: Phaser.GameObjects.Container
@@ -237,7 +245,7 @@ export class GameScene extends Phaser.Scene {
     })
     this.buildHealthBar()
     this.buildSurvivalBars()
-    this.inventory = createInventory(STARTING_ITEMS)
+    this.inventory = createInventory(STARTING_ITEMS, INVENTORY_SIZE + STORAGE_SIZE)
     this.buildInventoryOverlay()
     this.setupSafehouse()
   }
@@ -534,11 +542,19 @@ export class GameScene extends Phaser.Scene {
     this.containerPrompt.setVisible(true)
   }
 
+  /** C44: loot fills the main 16 slots, plus the 8 storage slots once the
+   *  safehouse storage improvement is built. */
+  private inventoryUnlocked(): number {
+    return this.safehouse.built.has('storage')
+      ? INVENTORY_SIZE + STORAGE_SIZE
+      : INVENTORY_SIZE
+  }
+
   /** Open a container: deterministic loot, overflow lost, dimmed crate. */
   private openContainer(
     entry: { c: LootContainerState; sprite: Phaser.GameObjects.Image },
   ): void {
-    openContainerLoot(entry.c, this.inventory)
+    openContainerLoot(entry.c, this.inventory, this.inventoryUnlocked())
     entry.sprite.setTint(0x555555) // spent crate: dimmed, never re-rolls
     this.showTutorial(deliver(this.tutorial, 'first.loot'))
     this.refreshInventoryOverlay()
@@ -939,17 +955,19 @@ export class GameScene extends Phaser.Scene {
     )
   }
 
-  /** Milestone 3: 4x4 grid overlay; slots 1-8 are the hotbar. */
+  /** Milestone 3/44: 4x4 main grid + 2x4 storage row; slots 1-8 are the
+   *  hotbar. Children are laid out around the container origin; toggleInventory
+   *  positions the container at the view centre when it opens. */
   private buildInventoryOverlay(): void {
-    const mid = this.cameras.main.midPoint
     const SLOT = 56
     const GAP = 8
+    const ROW = SLOT + GAP
     const gridW = 4 * SLOT + 3 * GAP
-    const left = mid.x - gridW / 2
-    const top = mid.y - 120
-    const dim = this.add.rectangle(mid.x, mid.y, 8192, 8192, 0x000000, 0.55)
+    const gridTop = -200 // main row 0 top edge, relative to the origin
+    const storageTop = gridTop + 4 * ROW + 24 // 24px gap after the main grid
+    const dim = this.add.rectangle(0, 0, 8192, 8192, 0x000000, 0.55)
     const title = this.add
-      .text(mid.x, mid.y - 152, 'INVENTORY', {
+      .text(0, gridTop - 30, 'INVENTORY', {
         fontFamily: 'monospace',
         fontSize: '28px',
         fontStyle: 'bold',
@@ -957,20 +975,27 @@ export class GameScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
     const hint = this.add
-      .text(mid.x, mid.y + 168, '1-8 use item   ·   I / ESC close', {
+      .text(0, storageTop + 2 * ROW + 16, '1-8 use item   ·   I / ESC close', {
         fontFamily: 'monospace',
         fontSize: '15px',
         color: '#9a9a92',
       })
       .setOrigin(0.5)
     const kids: Phaser.GameObjects.GameObject[] = [dim, title, hint]
-    for (let i = 0; i < 16; i++) {
-      const cx = left + SLOT / 2 + (i % 4) * (SLOT + GAP)
-      const cy = top + SLOT / 2 + Math.floor(i / 4) * (SLOT + GAP)
+    for (let i = 0; i < 24; i++) {
+      const isStorage = i >= 16
+      const row = isStorage ? Math.floor((i - 16) / 4) : Math.floor(i / 4)
+      const topEdge = isStorage ? storageTop : gridTop
+      const cx = -gridW / 2 + SLOT / 2 + (i % 4) * ROW
+      const cy = topEdge + SLOT / 2 + row * ROW
       kids.push(
         this.add.rectangle(cx, cy, SLOT + 4, SLOT + 4, 0x3a4030).setOrigin(0.5),
-        this.add.rectangle(cx, cy, SLOT, SLOT, 0x1c1f26).setOrigin(0.5),
       )
+      const fill = this.add
+        .rectangle(cx, cy, SLOT, SLOT, 0x1c1f26)
+        .setOrigin(0.5)
+      kids.push(fill)
+      if (isStorage) this.storageSlotFills.push(fill)
       if (i < 8) {
         kids.push(
           this.add
@@ -1015,11 +1040,24 @@ export class GameScene extends Phaser.Scene {
 
   private toggleInventory(open: boolean): void {
     this.inventoryOpen = open
+    if (open) {
+      // C44: centre the panel on the current view. The world freezes while
+      // it is open, so positioning once on open keeps it pinned.
+      const m = this.cameras.main.midPoint
+      this.inventoryOverlay.setPosition(m.x, m.y)
+      this.refreshInventoryOverlay()
+    }
     this.inventoryOverlay.setVisible(open)
-    if (open) this.refreshInventoryOverlay()
   }
 
   private refreshInventoryOverlay(): void {
+    const storageBuilt = this.safehouse.built.has('storage')
+    for (const r of this.storageSlotFills) {
+      // Locked storage reads as faded + near-black; built storage lights up
+      // solid so the "lights up when built" beat is actually visible.
+      r.setFillStyle(storageBuilt ? 0x1c1f26 : 0x0a0c10)
+      r.setAlpha(storageBuilt ? 1 : 0.4)
+    }
     this.inventorySlotTexts.forEach((t, i) => {
       const slot = this.inventory[i]
       if (!slot) {

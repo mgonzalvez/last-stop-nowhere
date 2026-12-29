@@ -6,6 +6,8 @@
 import { getItem, isWeapon } from '../data/items'
 
 export const INVENTORY_SIZE = 16
+// C44: extra slots unlocked once the safehouse storage improvement is built.
+export const STORAGE_SIZE = 8
 
 export interface InventorySlot {
   itemId: string
@@ -15,32 +17,41 @@ export interface InventorySlot {
 
 export type Inventory = (InventorySlot | null)[]
 
-/** Create an empty (or pre-filled) 16-slot inventory. */
+/** Create an empty (or pre-filled) inventory; defaults to 16 slots. */
 export function createInventory(
   entries: ReadonlyArray<readonly [string, number]> = [],
+  size: number = INVENTORY_SIZE,
 ): Inventory {
-  const inv: Inventory = new Array(INVENTORY_SIZE).fill(null)
+  const inv: Inventory = new Array(size).fill(null)
   for (const [itemId, qty] of entries) add(inv, itemId, qty)
   return inv
 }
 
 /**
  * Add qty of an item: first fill existing stacks of that item with room,
- * then new empty slots. Returns the undelivered (dropped) count.
+ * then new empty slots. Only the first `unlockedCount` slots are eligible
+ * (default: every slot). Returns the undelivered (dropped) count.
  */
-export function add(inv: Inventory, itemId: string, qty: number): number {
+export function add(
+  inv: Inventory,
+  itemId: string,
+  qty: number,
+  unlockedCount: number = inv.length,
+): number {
   const item = getItem(itemId)
   if (!item || qty <= 0) return qty
+  const limit = Math.min(unlockedCount, inv.length)
   let remaining = qty
-  for (const slot of inv) {
+  for (let i = 0; i < limit; i++) {
     if (remaining <= 0) break
+    const slot = inv[i]
     if (slot && slot.itemId === itemId && slot.qty < item.maxStack) {
       const take = Math.min(item.maxStack - slot.qty, remaining)
       slot.qty += take
       remaining -= take
     }
   }
-  for (let i = 0; i < inv.length && remaining > 0; i++) {
+  for (let i = 0; i < limit && remaining > 0; i++) {
     if (inv[i] === null) {
       const take = Math.min(item.maxStack, remaining)
       inv[i] = isWeapon(item)
